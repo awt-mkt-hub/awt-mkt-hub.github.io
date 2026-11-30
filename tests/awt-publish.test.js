@@ -208,6 +208,40 @@ test('Vercel: espera o deploy ficar READY em vez de dormir um tempo fixo', async
   assert.equal(waits.length, 3);
 });
 
+/** Vercel de mentira com o endpoint de domínios: `domain` é a resposta do POST (ou o erro), `existing` a do GET quando já estava no projeto. */
+function fakeVercelDomain({ domain, existing, alias = ['torres-wealth-francalauria.vercel.app'] } = {}) {
+  const fetchImpl = fakeFetch(call => {
+    if (call.url.endsWith('/v13/deployments')) return reply(200, { id: 'dpl_1', projectId: 'prj_1', readyState: 'READY', alias });
+    if (call.method === 'PATCH') return reply(200, {});
+    if (call.url.endsWith('/domains')) return domain.status ? reply(domain.status, { error: { message: 'x' } }) : reply(200, domain);
+    return reply(200, existing);
+  });
+  return { fetchImpl, publisher: P.createVercelPublisher({ token: 't', domain: 'awtgroup.com.br', fetchImpl, sleep: async () => {} }) };
+}
+const deployTorres = publisher => publisher.deploy({ name: 'torres-wealth', files: { 'index.html': blob('x') } });
+
+test('Vercel: com domínio da AWT verificado, o endereço do site é <parceiro>.<domínio> e não o do escopo da conta', async () => {
+  const { fetchImpl, publisher } = fakeVercelDomain({ domain: { name: 'torres-wealth.awtgroup.com.br', verified: true } });
+  assert.equal((await deployTorres(publisher)).url, 'https://torres-wealth.awtgroup.com.br');
+  const add = fetchImpl.calls.find(c => c.url.endsWith('/domains'));
+  assert.deepEqual([add.url, add.body], ['https://api.vercel.com/v10/projects/prj_1/domains', { name: 'torres-wealth.awtgroup.com.br' }]);
+});
+
+test('Vercel: domínio ainda não verificado (DNS): o link entregue segue o do Vercel, que abre', async () => {
+  const { publisher } = fakeVercelDomain({ domain: { name: 'torres-wealth.awtgroup.com.br', verified: false } });
+  assert.equal((await deployTorres(publisher)).url, 'https://torres-wealth-francalauria.vercel.app');
+});
+
+test('Vercel: ajuste (domínio já está no projeto, 409) lê o estado em vez de falhar', async () => {
+  const { publisher } = fakeVercelDomain({ domain: { status: 409 }, existing: { name: 'torres-wealth.awtgroup.com.br', verified: true } });
+  assert.equal((await deployTorres(publisher)).url, 'https://torres-wealth.awtgroup.com.br');
+});
+
+test('Vercel: falha ao pôr o domínio não derruba a publicação', async () => {
+  const { publisher } = fakeVercelDomain({ domain: { status: 403 } });
+  assert.equal((await deployTorres(publisher)).url, 'https://torres-wealth-francalauria.vercel.app');
+});
+
 test('Vercel: usa o alias que o Vercel realmente atribuiu (o nome pode ter sido ocupado)', async () => {
   const { publisher } = fakeVercel({ alias: ['torres-wealth-3.vercel.app'] });
   assert.equal((await publisher.deploy({ name: 'torres-wealth', files: { 'index.html': blob('x') } })).url, 'https://torres-wealth-3.vercel.app');

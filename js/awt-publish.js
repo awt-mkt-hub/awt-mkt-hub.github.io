@@ -144,7 +144,7 @@
   const VERCEL_FAILED = ['ERROR', 'CANCELED'];
 
   function createVercelPublisher({
-    token, baseUrl = VERCEL_API, fetchImpl, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), pollMs = 2000, timeoutMs = 120000,
+    token, domain = '', baseUrl = VERCEL_API, fetchImpl, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), pollMs = 2000, timeoutMs = 120000,
   } = {}) {
     if (!token) throw new PublishError('token não configurado (barra lateral)', { step: 'vercel' });
     const doFetch = fetchImpl || ((url, options) => fetch(url, options));
@@ -181,7 +181,26 @@
       }
       const wanted = `${name}.vercel.app`;
       const aliases = deployment.alias || [];
-      return { url: `https://${aliases.includes(wanted) ? wanted : (aliases[0] || wanted)}`, deploymentId: created.id };
+      const fallback = `https://${aliases.includes(wanted) ? wanted : (aliases[0] || wanted)}`;
+      const custom = domain ? await attachDomain(created.projectId || name, `${name}.${domain}`) : null;
+      return { url: custom || fallback, deploymentId: created.id };
+    }
+
+    /**
+     * Põe `<parceiro>.<domínio da AWT>` no projeto. Só vira o endereço do site se o Vercel já o confirma (DNS apontado): senão o link
+     * entregue ao parceiro ficaria quebrado. Qualquer falha aqui só mantém o endereço do Vercel (o site no ar não depende do domínio).
+     */
+    async function attachDomain(project, host) {
+      try {
+        const path = `/v10/projects/${encodeURIComponent(project)}/domains`;
+        let result;
+        try { result = await call('POST', path, { name: host }); }
+        catch (e) {
+          if (e.status !== 409) throw e; // 409: o domínio já está neste projeto (ajuste/reenvio)
+          result = await call('GET', `/v9/projects/${encodeURIComponent(project)}/domains/${encodeURIComponent(host)}`);
+        }
+        return result.verified ? `https://${host}` : null;
+      } catch (_) { return null; }
     }
 
     return { deploy };

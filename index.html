@@ -514,7 +514,7 @@ function sitePreview(p, iter) {
     <div class="site-dot" style="background:#FF5F56"></div>
     <div class="site-dot" style="background:#FFBD2E"></div>
     <div class="site-dot" style="background:#27C93F"></div>
-    <div class="site-url-box">${p.slug}.vercel.app</div>
+    <div class="site-url-box">${p.slug}.${SITE_DOMAIN || 'vercel.app'}</div>
   </div>`;
 
   let hero = '';
@@ -900,7 +900,10 @@ const MATERIAL_OF_STEP = Object.fromEntries(Object.entries(STEP_OF_MATERIAL).map
 const MATERIAL_LABEL = { logo: 'Logo', site: 'Site', cartao: 'Cartão de visita', timbrado: 'Papel timbrado' };
 const MATERIAL_KINDS = { logo: ['logo_svg', 'logo_png', 'logo_branco_png'], site: ['site_html'], cartao: ['cartao_pdf'], timbrado: ['timbrado_pdf'] };
 // Ajuste pedido pela revisão item a item: o que se pode mandar refazer (os materiais mais a foto) e onde cada um vive
-const REDO_STEP = { ...STEP_OF_MATERIAL, foto: 'fotoCorp' };
+// Domínio da AWT em que cada site de parceiro ganha um endereço próprio (<slug>.<domínio>), com DNS curinga (*) apontado para o Vercel.
+// Enquanto o Vercel não confirmar o domínio, o site segue no endereço .vercel.app. Vazio: sempre .vercel.app.
+const SITE_DOMAIN = 'awtgroup.com.br';
+const REDO_STEP ={ ...STEP_OF_MATERIAL, foto: 'fotoCorp' };
 const REDO_LABEL = { ...MATERIAL_LABEL, foto: 'Foto' };
 const REDO_KINDS = { ...MATERIAL_KINDS, foto: ['foto_png'] };
 const MATERIAL_ACTION = {
@@ -1307,7 +1310,7 @@ function rRevisao(p, step, si, steps) {
 const PUB_STEPS = [
   { icon: '🧩', label: 'Preparar arquivos',     detail: () => 'Confere logo, cartão, papel timbrado, site e foto antes de publicar' },
   { icon: '🐙', label: 'Pasta no GitHub',       detail: p => (hasGithubContent(p) ? `${AwtPublish.GITHUB.owner}/${AwtPublish.GITHUB.repo} / ${AwtPublish.folderName(p.nomeMarca, p.slug)}/ (materiais, originais do parceiro e manifesto)` : 'Nada a publicar') },
-  { icon: '▲',  label: 'Deploy no Vercel',      detail: p => (publishPartner(p).keptSiteUrl ? `Não há deploy: o site é o do parceiro (${publishPartner(p).keptSiteUrl})` : `${p.slug}.vercel.app`) },
+  { icon: '▲',  label: 'Deploy no Vercel',      detail: p => (publishPartner(p).keptSiteUrl ? `Não há deploy: o site é o do parceiro (${publishPartner(p).keptSiteUrl})` : `${p.slug}.${SITE_DOMAIN || 'vercel.app'}`) },
   { icon: '📤', label: 'Entrega ao onboarding', detail: p => (!p.partnerId ? 'Parceira sem vínculo com o onboarding: não é entregue' : publishFiles(p).length ? 'Envia os mesmos arquivos e registra a versão' : 'Confirma que o parceiro manteve os materiais (nada a enviar)') },
 ];
 const PUB_STAGE_ROW = { prepare: 0, github: 1, vercel: 2, onboarding: 3 };
@@ -2637,7 +2640,7 @@ async function animatePublish(pid, checklist) {
       client: publishClient(p),
       archive: partnerArchive(p),
       github: hasGithubContent(p) ? AwtPublish.createGithubPublisher({ token: S.githubToken }) : undefined, // sem o que gravar, sem pasta
-      vercel: publishPartner(p).keptSiteUrl ? undefined : AwtPublish.createVercelPublisher({ token: S.vercelToken }), // site mantido: sem deploy
+      vercel: publishPartner(p).keptSiteUrl ? undefined : AwtPublish.createVercelPublisher({ token: S.vercelToken, domain: SITE_DOMAIN }), // site mantido: sem deploy
       toPng: AwtBrandBrowser.imageBlobToPng,
       onProgress: ({ stage }) => {
         if (pub.row !== PUB_STAGE_ROW[stage]) { pub.row = PUB_STAGE_ROW[stage]; render(); }

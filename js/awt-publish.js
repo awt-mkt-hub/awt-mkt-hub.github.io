@@ -187,8 +187,8 @@
     }
 
     /**
-     * Põe `<parceiro>.<domínio da AWT>` no projeto. Só vira o endereço do site se o Vercel já o confirma (DNS apontado): senão o link
-     * entregue ao parceiro ficaria quebrado. Qualquer falha aqui só mantém o endereço do Vercel (o site no ar não depende do domínio).
+     * Põe `<parceiro>.<domínio da AWT>` no projeto. Só vira o endereço do site se o Vercel o confirma E o DNS já aponta para ele
+     * (`verified` só diz que o domínio é nosso, não que resolve): senão o link entregue ao parceiro ficaria quebrado. Qualquer falha aqui só mantém o endereço do Vercel (o site no ar não depende do domínio).
      */
     async function attachDomain(project, host) {
       try {
@@ -199,7 +199,9 @@
           if (e.status !== 409) throw e; // 409: o domínio já está neste projeto (ajuste/reenvio)
           result = await call('GET', `/v9/projects/${encodeURIComponent(project)}/domains/${encodeURIComponent(host)}`);
         }
-        return result.verified ? `https://${host}` : null;
+        if (!result.verified) return null;
+        const dns = await call('GET', `/v6/domains/${encodeURIComponent(host)}/config`);
+        return dns.misconfigured === false ? `https://${host}` : null;
       } catch (_) { return null; }
     }
 

@@ -314,7 +314,7 @@ const S = {
   fotoSrc: lsGet('awt_foto_src', {}), // { pid: impressão da foto original que gerou o resultado }
   fran: lsGet('awt_fran', {}), // { 'pid_etapa': o que a revisão pediu para ajustar nessa etapa } — vira o texto do ajuste e do prompt da IA
   adjApplied: lsGet('awt_adj_applied', {}), // { pid: ajusteEm } — cada pedido de ajuste reabre as etapas uma vez só
-  chk: {}, // session-only: { pid: { ec1: true, ... } } — o checklist da entrega marcado pelo operador
+  chk: lsGet('awt_chk', {}), // { pid: { nome_marca: true, ... } } — o checklist marcado na Revisão (vale na publicação)
   redo: {}, // session-only: { `${pid}_${etapa}`: true } — refazer mesmo o que o parceiro pediu para manter
   pub: {}, // session-only: { pid: { state: 'running'|'done'|'error', row, error, result } } — uma publicação por parceira
   ajustesNote: lsGet('awt_ajustes', {}),
@@ -366,6 +366,8 @@ function resetPartner(pid) {
     Object.keys(S[key]).forEach(k => { if (k.startsWith(prefix)) delete S[key][k]; });
   });
   delete S.pub[pid];
+  delete S.chk[pid];
+  lsSet('awt_chk', S.chk);
   delete S.fotoSrc[pid];
   lsSet('awt_foto_src', S.fotoSrc);
   saveState();
@@ -809,6 +811,7 @@ function applyAdjustment(p) {
   lsSet('awt_adj_applied', S.adjApplied);
   delete S.pub[p.id]; // a publicação anterior (tela de "publicado") não vale para a nova entrega
   delete S.chk[p.id];
+  lsSet('awt_chk', S.chk);
   Object.entries(p.ajusteItens || {}).forEach(([material, comment]) => {
     const step = REDO_STEP[material];
     if (!step) return;
@@ -1290,15 +1293,7 @@ function rRevisao(p, step, si, steps) {
       <div class="card"><div class="rev-asset-lbl">Papel Timbrado</div>${S.results[p.id+'_papelTimbrado'] ? '<div style="font-size:11px;color:#1E8449">✓ HTML gerado pelo Claude — ver na aba Papel Timbrado</div>' : '<div style="font-size:11px;color:#999">Aguardando geração</div>'}</div>
     </div>
     <div class="card"><div class="rev-asset-lbl">Site ${S.results[p.id+'_site'] ? `<span style="font-size:9px;padding:1px 6px;background:#D1FAE5;color:#065F46;border-radius:10px;font-weight:600">REAL</span> <button class="btn btn-s" data-a="open-site" data-key="${p.id}_site" style="font-size:10px;padding:2px 8px;margin-left:8px">↗ Abrir</button>` : ''}</div>${S.results[p.id+'_site'] ? `<div style="border:1px solid var(--borda);border-radius:8px;overflow:hidden"><iframe class="result-frame" style="height:280px" data-srcdoc-key="${p.id}_site"></iframe></div>` : sitePreview(p, S.iter[p.id+'_site'])}</div>
-    <div class="card">
-      <div class="card-title">Checklist de Qualidade</div>
-      <div class="chk-item"><input type="checkbox" id="c1"><label for="c1">Nome da marca correto no logo, cartão e site</label></div>
-      <div class="chk-item"><input type="checkbox" id="c2"><label for="c2">Cor primária correta — #${p.corHex}</label></div>
-      <div class="chk-item"><input type="checkbox" id="c3"><label for="c3">Botão WhatsApp com número correto — ${p.celular}</label></div>
-      <div class="chk-item"><input type="checkbox" id="c4"><label for="c4">Disclaimer AWT no footer e hero</label></div>
-      <div class="chk-item"><input type="checkbox" id="c5"><label for="c5">Sem palavras proibidas (Ativos, Investimento, Alocar, Gestão, Mercado financeiro)</label></div>
-      <div class="chk-item"><input type="checkbox" id="c6"><label for="c6">Especialidades conferidas: ${p.especialidades.join(', ')}</label></div>
-    </div>
+    ${checklistCard(p)}
     <div class="btn-row">
       <button class="btn btn-p btn-lg" data-a="done" data-pid="${p.id}" data-sid="revisao">Tudo ok, publicar →</button>
     </div>
@@ -1413,15 +1408,6 @@ function rPublicar(p, step, si, steps) {
       <div class="card-title">Arquivos${files.length ? '' : ' <span style="color:#EF4444;font-size:10px">nenhum arquivo gerado</span>'}</div>
       ${fileList || '<div style="color:#999;font-size:12px">Gere os assets nas etapas anteriores antes de publicar.</div>'}
     </div>
-    <div class="card">
-      <div class="card-title">Checklist de entrega</div>
-      <div class="chk-item"><input type="checkbox" id="ec1"${chkAttr(p, 'ec1')}><label for="ec1">Nome da marca correto em todos os materiais</label></div>
-      <div class="chk-item"><input type="checkbox" id="ec2"${chkAttr(p, 'ec2')}><label for="ec2">Cor primária correta — #${esc(p.corHex)}</label></div>
-      <div class="chk-item"><input type="checkbox" id="ec3"${chkAttr(p, 'ec3')}><label for="ec3">Botão WhatsApp com número correto — ${esc(p.celular)}</label></div>
-      <div class="chk-item"><input type="checkbox" id="ec4"${chkAttr(p, 'ec4')}><label for="ec4">Disclaimer AWT presente no site</label></div>
-      <div class="chk-item"><input type="checkbox" id="ec5"${chkAttr(p, 'ec5')}><label for="ec5">Sem palavras proibidas</label></div>
-      <div class="chk-item"><input type="checkbox" id="ec6"${chkAttr(p, 'ec6')}><label for="ec6">Especialidades conferidas: ${esc((p.especialidades || []).join(', '))}</label></div>
-    </div>
     <div class="card">${rows}</div>
     ${blockers.length ? `<div class="box-warn" style="margin-bottom:14px">⚠️ Para publicar: ${esc(blockers.join('; '))}.</div>` : ''}
     <div class="btn-row">
@@ -1533,7 +1519,7 @@ document.addEventListener('click', function(e) {
   if (a === 'publish') {
     const pid = parseInt(el.dataset.pid);
     if (S.pub[pid] && S.pub[pid].state === 'running') return; // evita duplo clique
-    animatePublish(pid, publishChecklist()); // o checklist é lido antes de a tela ser redesenhada
+    animatePublish(pid, publishChecklist(pid));
     return;
   }
   if (a === 'toggle-apicfg') {
@@ -2557,7 +2543,15 @@ const PUBLISH_SOURCES = [
   { kind: 'site_html',       icon: '🌐', result: 'site',          make: html => new Blob([html], { type: 'text/html' }) },
   { kind: 'foto_png',        icon: '📸', result: 'fotoCorp',      make: dataUrl => AwtBrandBrowser.dataUrlToBlob(dataUrl) },
 ];
-const PUBLISH_CHECKLIST = { nome_marca: 'ec1', cor_primaria: 'ec2', whatsapp: 'ec3', disclaimer: 'ec4', sem_palavras_proibidas: 'ec5', especialidades: 'ec6' };
+// Conferido UMA vez, na Revisão; segue junto com a entrega ao onboarding. `name` é a chave que o servidor recebe.
+const QUALITY_CHECKLIST = [
+  { name: 'nome_marca',             label: () => 'Nome da marca correto em todos os materiais' },
+  { name: 'cor_primaria',           label: p => `Cor primária correta — #${p.corHex}` },
+  { name: 'whatsapp',               label: p => `Botão WhatsApp com número correto — ${p.celular}` },
+  { name: 'disclaimer',             label: () => 'Disclaimer AWT no topo e no rodapé do site' },
+  { name: 'sem_palavras_proibidas', label: () => 'Sem palavras proibidas (Ativos, Investimento, Alocar, Gestão, Mercado financeiro)' },
+  { name: 'especialidades',         label: p => `Especialidades conferidas: ${(p.especialidades || []).join(', ')}` },
+];
 
 const publishResult = (p, source) => S.results[`${p.id}_${source.result}`];
 /** Com ajuste item a item, os tipos de arquivo que a revisão mandou refazer; sem itens (pedido geral), null: tudo. */
@@ -2571,12 +2565,17 @@ const unchangedSiteFiles = p => Object.fromEntries(PUBLISH_SOURCES
   .filter(source => ['site_html', 'logo_svg'].includes(source.kind) && publishResult(p, source) && !publishFiles(p).includes(source))
   .map(source => [source.kind, async () => source.make(publishResult(p, source))]));
 /** O checklist sobrevive ao redesenho da tela (a fila atualiza sozinha a cada 2 min): o que o operador marcou fica no estado. */
-const chkAttr = (p, id) => (S.chk[p.id] && S.chk[p.id][id] ? ' checked' : '');
+const checklistCard = p => `<div class="card">
+      <div class="card-title">Checklist de entrega</div>
+      ${QUALITY_CHECKLIST.map(({ name, label }) => `<div class="chk-item"><input type="checkbox" id="chk-${name}" data-chk="${name}" data-pid="${p.id}"${S.chk[p.id]?.[name] ? ' checked' : ''}><label for="chk-${name}">${esc(label(p))}</label></div>`).join('')}
+    </div>`;
 document.addEventListener('change', e => {
-  if (/^ec[1-6]$/.test(e.target.id) && S.pid != null) (S.chk[S.pid] = S.chk[S.pid] || {})[e.target.id] = e.target.checked;
+  const { chk, pid } = e.target.dataset || {};
+  if (!chk) return;
+  (S.chk[pid] = S.chk[pid] || {})[chk] = e.target.checked;
+  lsSet('awt_chk', S.chk);
 });
-const publishChecklist = () => Object.fromEntries(
-  Object.entries(PUBLISH_CHECKLIST).map(([name, id]) => [name, !!document.getElementById(id)?.checked]));
+const publishChecklist = pid => Object.fromEntries(QUALITY_CHECKLIST.map(({ name }) => [name, !!S.chk[pid]?.[name]]));
 const publishPartner = p => ({
   partnerId: p.partnerId, slug: p.slug, nomeMarca: p.nomeMarca, servicos: p.ativos, versaoAtual: p.versaoAtual,
   arquivosObrigatorios: p.arquivosObrigatorios, ajusteItens: adjustmentRequested(p) ? p.ajusteItens : undefined,
@@ -2622,8 +2621,8 @@ const publishClient = p => (p.partnerId ? brandClient() : undefined);
 
 /**
  * Publica o escritório: tudo ou nada, na ordem preparar → GitHub → Vercel → onboarding (AwtPublish.publishOffice).
- * Toda a configuração (tokens, integração) é conferida ANTES de publicar qualquer coisa. O `checklist` é lido do DOM
- * pelo clique, antes de a tela ser redesenhada.
+ * Toda a configuração (tokens, integração) é conferida ANTES de publicar qualquer coisa. O `checklist` é o que foi
+ * marcado na Revisão.
  */
 async function animatePublish(pid, checklist) {
   const p = gp(pid);

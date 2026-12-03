@@ -204,7 +204,7 @@ test('Vercel: se não der para abrir o acesso, a publicação falha (não entreg
 test('Vercel: espera o deploy ficar READY em vez de dormir um tempo fixo', async () => {
   const { fetchImpl, waits, publisher } = fakeVercel({ states: ['BUILDING', 'BUILDING', 'READY'] });
   await publisher.deploy({ name: 'x', files: { 'index.html': blob('x') } });
-  assert.equal(fetchImpl.calls.filter(c => c.method === 'GET').length, 3);
+  assert.equal(fetchImpl.calls.filter(c => c.method === 'GET' && c.url.includes('/v13/deployments/')).length, 3);
   assert.equal(waits.length, 3);
 });
 
@@ -252,6 +252,12 @@ test('Vercel: falha ao pôr o domínio não derruba a publicação', async () =>
 test('Vercel: usa o alias que o Vercel realmente atribuiu (o nome pode ter sido ocupado)', async () => {
   const { publisher } = fakeVercel({ alias: ['torres-wealth-3.vercel.app'] });
   assert.equal((await publisher.deploy({ name: 'torres-wealth', files: { 'index.html': blob('x') } })).url, 'https://torres-wealth-3.vercel.app');
+});
+
+test('Vercel: <nome>.vercel.app vale quando o projeto o tem, mesmo fora da lista de alias do deploy', async () => {
+  const { fetchImpl, publisher } = fakeVercelDomain({ domain: { status: 403 }, existing: { name: 'torres-wealth.vercel.app' } });
+  assert.equal((await deployTorres(publisher)).url, 'https://torres-wealth.vercel.app');
+  assert.ok(fetchImpl.calls.some(c => c.url === 'https://api.vercel.com/v9/projects/prj_1/domains/torres-wealth.vercel.app'));
 });
 
 test('Vercel: deploy com ERROR, travado ou recusado vira erro explicando', async () => {
